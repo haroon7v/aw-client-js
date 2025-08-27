@@ -26,6 +26,9 @@ export interface IEvent {
     duration?: number; // duration in seconds
     data: EventData;
 }
+export interface IUserEvent extends IEvent {
+    email?: string;
+}
 
 // Interfaces for coding activity
 export interface IAppEditorEvent extends IEvent {
@@ -70,6 +73,7 @@ interface IHeartbeatQueueItem {
     onError: (err: Error) => void;
     pulsetime: number;
     heartbeat: IEvent;
+    email?: string;
 }
 
 interface IInfo {
@@ -224,6 +228,10 @@ export class AWClient {
         type: string,
         hostname: string,
     ): Promise<{ alreadyExist: boolean }> {
+        if (this.mode === "cloud") {
+            return { alreadyExist: true };
+        }
+
         return this._post(`/0/buckets/${bucketId}`, {
             client: this.clientname,
             type,
@@ -370,6 +378,7 @@ export class AWClient {
         bucketId: string,
         pulsetime: number,
         heartbeat: IEvent,
+        email?: string,
     ): Promise<void> {
         // Create heartbeat queue for bucket if not already existing
         this.heartbeatQueues[bucketId] ??= {
@@ -384,6 +393,7 @@ export class AWClient {
                 onError: reject,
                 pulsetime,
                 heartbeat,
+                email,
             });
 
             this.updateHeartbeatQueue(bucketId);
@@ -516,26 +526,16 @@ export class AWClient {
         bucketId: string,
         pulsetime: number,
         data: IEvent,
+        email?: string,
     ): Promise<IEvent> {
         if (this.mode === "cloud") {
-            // In cloud mode, store heartbeat data in storage instead of sending to bucket
             const storageKey = `asHeartbeats`;
-            let existingEvents = await this.get_setting(storageKey).catch(() => []) as IEvent[];
-            // Ensure events array exists
-            if (!Array.isArray(existingEvents)) {
-                existingEvents = [];
-            }
-            // Append the new heartbeat data (just the IEvent)
-            existingEvents.push(data);
-            // Store the updated events array
+            let existingEvents = await this.get_setting(storageKey).catch(() => []) as IUserEvent[];
+            if (!Array.isArray(existingEvents)) existingEvents = [];
+            existingEvents.push({ email, ...data } as IUserEvent);
             await this.set_setting(storageKey, existingEvents as any);
-            // Return the data as if it was processed (for compatibility)
-            return {
-                ...data,
-                id: Date.now() // Generate a temporary ID for cloud mode
-            };
+            return data;
         } else {
-            // Default mode: send to bucket as before
             const url =
                 "/0/buckets/" + bucketId + "/heartbeat?pulsetime=" + pulsetime;
             const heartbeat = await this._post(url, data).then(
@@ -551,11 +551,11 @@ export class AWClient {
         const queue = this.heartbeatQueues[bucketId];
 
         if (queue.isProcessing || !queue.data.length) return;
-        const { pulsetime, heartbeat, onSuccess, onError } =
+        const { pulsetime, heartbeat, onSuccess, onError, email } =
             queue.data.shift() as IHeartbeatQueueItem;
 
         queue.isProcessing = true;
-        this.send_heartbeat(bucketId, pulsetime, heartbeat)
+        this.send_heartbeat(bucketId, pulsetime, heartbeat, email)
             .then(() => {
                 onSuccess();
                 queue.isProcessing = false;
@@ -584,20 +584,13 @@ export class AWClient {
     }
 
     // Get stored heartbeat data for cloud mode
-    public async getStoredHeartbeats(): Promise<IEvent[]> {
+    public async getStoredHeartbeats(): Promise<IUserEvent[]> {
         if (this.mode !== "cloud") {
             throw new Error("getStoredHeartbeats is only available in cloud mode");
         }
-        
         const storageKey = `asHeartbeats`;
         const events = await this.get_setting(storageKey).catch(() => []);
-        
-        // Ensure events array exists and has correct type
-        if (!Array.isArray(events)) {
-            return [];
-        }
-        
-        return events as IEvent[];
+        return events as IUserEvent[];
     }
 
     // Clear stored heartbeat data for cloud mode
@@ -605,27 +598,7 @@ export class AWClient {
         if (this.mode !== "cloud") {
             throw new Error("clearStoredHeartbeats is only available in cloud mode");
         }
-        
         const storageKey = `asHeartbeats`;
         await this.set_setting(storageKey, { events: [] });
-    }
-
-    // Export stored heartbeat data for cloud mode (useful for syncing to external services)
-    public async exportStoredHeartbeats(): Promise<{
-        totalEvents: number;
-        events: IEvent[];
-        exportTime: string;
-    }> {
-        if (this.mode !== "cloud") {
-            throw new Error("exportStoredHeartbeats is only available in cloud mode");
-        }
-        
-        const events = await this.getStoredHeartbeats();
-        
-        return {
-            totalEvents: events.length,
-            events: events,
-            exportTime: new Date().toISOString()
-        };
     }
 }
