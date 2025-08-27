@@ -41,6 +41,7 @@ export interface AWReqOptions {
     testing?: boolean;
     baseURL?: string;
     timeout?: number;
+    mode?: "default" | "cloud";
 }
 
 interface IBucketRaw {
@@ -126,6 +127,7 @@ export class AWClient {
     public apiURL: string;
     public timeout: number;
     public testing: boolean;
+    public mode: "default" | "cloud";
 
     public controller: AbortController;
 
@@ -141,6 +143,7 @@ export class AWClient {
         this.clientname = clientname;
         this.testing = options.testing ?? false;
         this.timeout = options.timeout ?? 30000;
+        this.mode = options.mode ?? "default";
         if (typeof options.baseURL === "undefined") {
             const port = !options.testing ? 5600 : 5666;
             // Note: had to switch to 127.0.0.1 over localhost as otherwise there's
@@ -514,13 +517,33 @@ export class AWClient {
         pulsetime: number,
         data: IEvent,
     ): Promise<IEvent> {
-        const url =
-            "/0/buckets/" + bucketId + "/heartbeat?pulsetime=" + pulsetime;
-        const heartbeat = await this._post(url, data).then(
-            (res) => res.json() as Promise<any>,
-        );
-        heartbeat.timestamp = new Date(heartbeat.timestamp);
-        return heartbeat;
+        if (this.mode === "cloud") {
+            // In cloud mode, store heartbeat data in storage instead of sending to bucket
+            const storageKey = `asHeartbeats`;
+            let existingEvents = await this.get_setting(storageKey).catch(() => []) as IEvent[];
+            // Ensure events array exists
+            if (!Array.isArray(existingEvents)) {
+                existingEvents = [];
+            }
+            // Append the new heartbeat data (just the IEvent)
+            existingEvents.push(data);
+            // Store the updated events array
+            await this.set_setting(storageKey, existingEvents as any);
+            // Return the data as if it was processed (for compatibility)
+            return {
+                ...data,
+                id: Date.now() // Generate a temporary ID for cloud mode
+            };
+        } else {
+            // Default mode: send to bucket as before
+            const url =
+                "/0/buckets/" + bucketId + "/heartbeat?pulsetime=" + pulsetime;
+            const heartbeat = await this._post(url, data).then(
+                (res) => res.json() as Promise<any>,
+            );
+            heartbeat.timestamp = new Date(heartbeat.timestamp);
+            return heartbeat;
+        }
     }
 
     /** Start heartbeat queue processing if not currently processing */
@@ -558,5 +581,51 @@ export class AWClient {
     // Set a setting
     public async set_setting(key: string, value: JSONObject): Promise<void> {
         await this._post("/0/settings/" + key, value);
+    }
+
+    // Get stored heartbeat data for cloud mode
+    public async getStoredHeartbeats(): Promise<IEvent[]> {
+        if (this.mode !== "cloud") {
+            throw new Error("getStoredHeartbeats is only available in cloud mode");
+        }
+        
+        const storageKey = `asHeartbeats`;
+        const events = await this.get_setting(storageKey).catch(() => []);
+        
+        // Ensure events array exists and has correct type
+        if (!Array.isArray(events)) {
+            return [];
+        }
+        
+        return events as IEvent[];
+    }
+
+    // Clear stored heartbeat data for cloud mode
+    public async clearStoredHeartbeats(): Promise<void> {
+        if (this.mode !== "cloud") {
+            throw new Error("clearStoredHeartbeats is only available in cloud mode");
+        }
+        
+        const storageKey = `asHeartbeats`;
+        await this.set_setting(storageKey, { events: [] });
+    }
+
+    // Export stored heartbeat data for cloud mode (useful for syncing to external services)
+    public async exportStoredHeartbeats(): Promise<{
+        totalEvents: number;
+        events: IEvent[];
+        exportTime: string;
+    }> {
+        if (this.mode !== "cloud") {
+            throw new Error("exportStoredHeartbeats is only available in cloud mode");
+        }
+        
+        const events = await this.getStoredHeartbeats();
+        
+        return {
+            totalEvents: events.length,
+            events: events,
+            exportTime: new Date().toISOString()
+        };
     }
 }
