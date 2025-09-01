@@ -530,10 +530,26 @@ export class AWClient {
     ): Promise<IEvent> {
         if (this.mode === "cloud") {
             const storageKey = `asHeartbeats`;
-            let existingEvents = await this.get_setting(storageKey).catch(() => []) as IUserEvent[];
-            if (!Array.isArray(existingEvents)) existingEvents = [];
+            let existingEvents: IUserEvent[] = [];
+            
+            // Get existing events from localStorage
+            try {
+                const storedData = localStorage.getItem(storageKey);
+                if (storedData) {
+                    const parsed = JSON.parse(storedData);
+                    existingEvents = Array.isArray(parsed) ? parsed : [];
+                }
+            } catch (error) {
+                console.warn('Failed to parse stored heartbeats from localStorage:', error);
+                existingEvents = [];
+            }
+            
+            // Add new event to the array
             existingEvents.push({ email, ...data } as IUserEvent);
-            await this.set_setting(storageKey, existingEvents as any);
+            
+            // Store back to localStorage
+            localStorage.setItem(storageKey, JSON.stringify(existingEvents));
+            
             return data;
         } else {
             const url =
@@ -589,8 +605,18 @@ export class AWClient {
             throw new Error("getStoredHeartbeats is only available in cloud mode");
         }
         const storageKey = `asHeartbeats`;
-        const events = await this.get_setting(storageKey).catch(() => []);
-        return events as IUserEvent[];
+        
+        try {
+            const storedData = localStorage.getItem(storageKey);
+            if (storedData) {
+                const parsed = JSON.parse(storedData);
+                return Array.isArray(parsed) ? parsed : [];
+            }
+        } catch (error) {
+            console.warn('Failed to parse stored heartbeats from localStorage:', error);
+        }
+        
+        return [];
     }
 
     // Clear stored heartbeat data for cloud mode
@@ -599,6 +625,6 @@ export class AWClient {
             throw new Error("clearStoredHeartbeats is only available in cloud mode");
         }
         const storageKey = `asHeartbeats`;
-        await this.set_setting(storageKey, { events: [] });
+        localStorage.removeItem(storageKey);
     }
 }
