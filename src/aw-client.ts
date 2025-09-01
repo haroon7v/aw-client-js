@@ -528,6 +528,7 @@ export class AWClient {
         data: IEvent,
         email?: string,
     ): Promise<IEvent> {
+        console.log("Sending heartbeat", this.mode);
         if (this.mode === "cloud") {
             const storageKey = `asHeartbeats`;
             let existingEvents: IUserEvent[] = [];
@@ -535,6 +536,7 @@ export class AWClient {
             // Get existing events from localStorage
             try {
                 const storedData = localStorage.getItem(storageKey);
+                console.log("Stored data", storedData);
                 if (storedData) {
                     const parsed = JSON.parse(storedData);
                     existingEvents = Array.isArray(parsed) ? parsed : [];
