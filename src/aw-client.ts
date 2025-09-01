@@ -526,42 +526,14 @@ export class AWClient {
         bucketId: string,
         pulsetime: number,
         data: IEvent,
-        email?: string,
     ): Promise<IEvent> {
-        console.log("Sending heartbeat", this.mode);
-        if (this.mode === "cloud") {
-            const storageKey = `asHeartbeats`;
-            let existingEvents: IUserEvent[] = [];
-            
-            // Get existing events from localStorage
-            try {
-                const storedData = localStorage.getItem(storageKey);
-                console.log("Stored data", storedData);
-                if (storedData) {
-                    const parsed = JSON.parse(storedData);
-                    existingEvents = Array.isArray(parsed) ? parsed : [];
-                }
-            } catch (error) {
-                console.warn('Failed to parse stored heartbeats from localStorage:', error);
-                existingEvents = [];
-            }
-            
-            // Add new event to the array
-            existingEvents.push({ email, ...data } as IUserEvent);
-            
-            // Store back to localStorage
-            localStorage.setItem(storageKey, JSON.stringify(existingEvents));
-            
-            return data;
-        } else {
-            const url =
-                "/0/buckets/" + bucketId + "/heartbeat?pulsetime=" + pulsetime;
-            const heartbeat = await this._post(url, data).then(
-                (res) => res.json() as Promise<any>,
-            );
-            heartbeat.timestamp = new Date(heartbeat.timestamp);
-            return heartbeat;
-        }
+        const url =
+            "/0/buckets/" + bucketId + "/heartbeat?pulsetime=" + pulsetime;
+        const heartbeat = await this._post(url, data).then(
+            (res) => res.json() as Promise<any>,
+        );
+        heartbeat.timestamp = new Date(heartbeat.timestamp);
+        return heartbeat;
     }
 
     /** Start heartbeat queue processing if not currently processing */
@@ -569,11 +541,11 @@ export class AWClient {
         const queue = this.heartbeatQueues[bucketId];
 
         if (queue.isProcessing || !queue.data.length) return;
-        const { pulsetime, heartbeat, onSuccess, onError, email } =
+        const { pulsetime, heartbeat, onSuccess, onError } =
             queue.data.shift() as IHeartbeatQueueItem;
 
         queue.isProcessing = true;
-        this.send_heartbeat(bucketId, pulsetime, heartbeat, email)
+        this.send_heartbeat(bucketId, pulsetime, heartbeat)
             .then(() => {
                 onSuccess();
                 queue.isProcessing = false;
@@ -599,34 +571,5 @@ export class AWClient {
     // Set a setting
     public async set_setting(key: string, value: JSONObject): Promise<void> {
         await this._post("/0/settings/" + key, value);
-    }
-
-    // Get stored heartbeat data for cloud mode
-    public async getStoredHeartbeats(): Promise<IUserEvent[]> {
-        if (this.mode !== "cloud") {
-            throw new Error("getStoredHeartbeats is only available in cloud mode");
-        }
-        const storageKey = `asHeartbeats`;
-        
-        try {
-            const storedData = localStorage.getItem(storageKey);
-            if (storedData) {
-                const parsed = JSON.parse(storedData);
-                return Array.isArray(parsed) ? parsed : [];
-            }
-        } catch (error) {
-            console.warn('Failed to parse stored heartbeats from localStorage:', error);
-        }
-        
-        return [];
-    }
-
-    // Clear stored heartbeat data for cloud mode
-    public async clearStoredHeartbeats(): Promise<void> {
-        if (this.mode !== "cloud") {
-            throw new Error("clearStoredHeartbeats is only available in cloud mode");
-        }
-        const storageKey = `asHeartbeats`;
-        localStorage.removeItem(storageKey);
     }
 }
