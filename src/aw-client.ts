@@ -26,6 +26,9 @@ export interface IEvent {
     duration?: number; // duration in seconds
     data: EventData;
 }
+export interface IUserEvent extends IEvent {
+    email?: string;
+}
 
 // Interfaces for coding activity
 export interface IAppEditorEvent extends IEvent {
@@ -41,6 +44,7 @@ export interface AWReqOptions {
     testing?: boolean;
     baseURL?: string;
     timeout?: number;
+    mode?: "default" | "cloud";
 }
 
 interface IBucketRaw {
@@ -69,6 +73,7 @@ interface IHeartbeatQueueItem {
     onError: (err: Error) => void;
     pulsetime: number;
     heartbeat: IEvent;
+    email?: string;
 }
 
 interface IInfo {
@@ -126,6 +131,7 @@ export class AWClient {
     public apiURL: string;
     public timeout: number;
     public testing: boolean;
+    public mode: "default" | "cloud";
 
     public controller: AbortController;
 
@@ -141,6 +147,7 @@ export class AWClient {
         this.clientname = clientname;
         this.testing = options.testing ?? false;
         this.timeout = options.timeout ?? 30000;
+        this.mode = options.mode ?? "default";
         if (typeof options.baseURL === "undefined") {
             const port = !options.testing ? 5600 : 5666;
             // Note: had to switch to 127.0.0.1 over localhost as otherwise there's
@@ -221,6 +228,10 @@ export class AWClient {
         type: string,
         hostname: string,
     ): Promise<{ alreadyExist: boolean }> {
+        if (this.mode === "cloud") {
+            return { alreadyExist: true };
+        }
+
         return this._post(`/0/buckets/${bucketId}`, {
             client: this.clientname,
             type,
@@ -367,6 +378,7 @@ export class AWClient {
         bucketId: string,
         pulsetime: number,
         heartbeat: IEvent,
+        email?: string,
     ): Promise<void> {
         // Create heartbeat queue for bucket if not already existing
         this.heartbeatQueues[bucketId] ??= {
@@ -381,6 +393,7 @@ export class AWClient {
                 onError: reject,
                 pulsetime,
                 heartbeat,
+                email,
             });
 
             this.updateHeartbeatQueue(bucketId);

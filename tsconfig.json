@@ -3,8 +3,8 @@
         "strict": true,
         "noUnusedLocals": true,
         "module": "commonjs",
-        "target": "es6",
-        "lib": ["es6"],
+        "target": "es2018",
+        "lib": ["es2018", "dom"],
         // Outputs
         "outDir": "out",
         "sourceMap": true,
